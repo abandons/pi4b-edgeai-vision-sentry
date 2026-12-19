@@ -18,12 +18,15 @@ class PinConfig:
     # Tactile push button (internal pull-up enabled, pressed = LOW)
     button_mode: int = 5
 
-    # 2.8" ST7789 SPI TFT LCD (SPI0 CE0)
+    # 2.8" ILI9341 SPI TFT LCD (SPI0 CE0)
     tft_dc: int = 24
     tft_rst: int = 25
     tft_cs: int = 8
-    tft_width: int = 240
-    tft_height: int = 320
+    tft_backlight: int = 18
+    tft_width: int = 320
+    tft_height: int = 240
+    tft_rotate: int = 0
+    tft_bus_speed_hz: int = 32_000_000
 
 
 @dataclass(frozen=True)
@@ -31,8 +34,8 @@ class AppConfig:
     """Inference and alert thresholds."""
 
     camera_index: int = 0
-    frame_width: int = 640
-    frame_height: int = 480
+    frame_width: int = 320
+    frame_height: int = 240
     confidence_threshold: float = 0.45
     target_classes: tuple[str, ...] = ("person",)
     model_path: str = "models/yolov8n.onnx"
