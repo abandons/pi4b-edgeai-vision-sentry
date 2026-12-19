@@ -1,0 +1,10 @@
+# Core dependencies (cross-platform dev & Pi 4B)
+numpy>=1.24.0
+Pillow>=10.0.0
+opencv-python-headless>=4.8.0
+onnxruntime>=1.16.0
+
+# Raspberry Pi 4B hardware drivers (install on Pi)
+# gpiozero>=2.0
+# lgpio>=0.2.2
+# spidev>=3.6

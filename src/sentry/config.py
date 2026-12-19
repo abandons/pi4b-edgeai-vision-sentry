@@ -1,0 +1,38 @@
+"""Hardware pinout and runtime configuration for Pi 4B Edge AI Vision Sentry."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PinConfig:
+    """BCM GPIO pin assignments matching 01-Architecture-and-Work-Plan.md."""
+
+    # Status LEDs (connect via 220-330 ohm resistor)
+    led_green: int = 17
+    led_red: int = 27
+
+    # Active buzzer module (low-level trigger: LOW = sound on)
+    buzzer: int = 23
+    buzzer_active_low: bool = True
+
+    # Tactile push button (internal pull-up enabled, pressed = LOW)
+    button_mode: int = 5
+
+    # 2.8" ST7789 SPI TFT LCD (SPI0 CE0)
+    tft_dc: int = 24
+    tft_rst: int = 25
+    tft_cs: int = 8
+    tft_width: int = 240
+    tft_height: int = 320
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    """Inference and alert thresholds."""
+
+    camera_index: int = 0
+    frame_width: int = 640
+    frame_height: int = 480
+    confidence_threshold: float = 0.45
+    target_classes: tuple[str, ...] = ("person",)
+    model_path: str = "models/yolov8n.onnx"
