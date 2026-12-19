@@ -70,6 +70,8 @@ class ILI9341Display:
         detections: list[Detection],
         status: AlertStatus,
         fps: float = 0.0,
+        infer_ms: float = 0.0,
+        target_classes: tuple[str, ...] = ("person",),
     ) -> None:
         """Draw detections and HUD onto a BGR OpenCV frame and push to TFT."""
         import cv2
@@ -82,12 +84,14 @@ class ILI9341Display:
 
         draw = ImageDraw.Draw(img)
 
-        # Draw bounding boxes
+        # Draw bounding boxes (red for alert targets, cyan-green for other COCO objects)
         for det in detections:
             x1, y1, x2, y2 = det.bbox
-            color = (255, 60, 60) if status.state == SentryState.ALERT else (60, 220, 120)
+            is_target = det.label in target_classes
+            color = (255, 60, 60) if is_target else (60, 220, 160)
             draw.rectangle([x1, y1, x2, y2], outline=color, width=2)
-            draw.text((x1 + 3, max(0, y1 - 12)), f"{det.label} {det.confidence:.2f}", fill=color)
+            label_y = max(20, y1 - 12)
+            draw.text((x1 + 3, label_y), f"{det.label} {det.confidence:.2f}", fill=color)
 
         # Top HUD bar
         bar_color = {
@@ -96,7 +100,12 @@ class ILI9341Display:
             SentryState.MUTED: (160, 110, 20),
         }[status.state]
         draw.rectangle([0, 0, self._device.width, 18], fill=bar_color)
-        hud_text = f" {status.state.value} | FPS:{fps:4.1f} | DET:{len(detections)}"
+        if infer_ms > 0:
+            hud_text = (
+                f" {status.state.value} | {fps:4.1f}FPS | {infer_ms:4.0f}ms | DET:{len(detections)}"
+            )
+        else:
+            hud_text = f" {status.state.value} | FPS:{fps:4.1f} | DET:{len(detections)}"
         draw.text((4, 4), hud_text, fill=(255, 255, 255))
 
         self._device.display(img)

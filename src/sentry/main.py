@@ -1,12 +1,22 @@
 """Main entry point for Pi 4B Edge AI Vision Sentry."""
 
 import argparse
+from pathlib import Path
 import time
 
 from sentry.alert import AlertController
 from sentry.config import AppConfig, PinConfig
-from sentry.detector import MockDetector
+from sentry.detector import Detection, MockDetector, YOLOv8OnnxDetector
 from sentry.display import ConsoleDisplay, ILI9341Display
+
+
+def read_cpu_temp_c() -> float | None:
+    """Read Raspberry Pi SoC temperature in Celsius if available."""
+    thermal = Path("/sys/class/thermal/thermal_zone0/temp")
+    try:
+        return int(thermal.read_text().strip()) / 1000.0
+    except OSError:
+        return None
 
 
 def parse_args() -> argparse.Namespace:
@@ -16,6 +26,30 @@ def parse_args() -> argparse.Namespace:
         "--live",
         action="store_true",
         help="Stream USB webcam (/dev/video0) live to 2.8-inch ILI9341 TFT",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default="",
+        help="Path to YOLOv8 ONNX model (e.g. models/yolov8n.onnx). Omit for camera-only preview.",
+    )
+    parser.add_argument(
+        "--conf",
+        type=float,
+        default=0.45,
+        help="Detection confidence threshold (default: 0.45)",
+    )
+    parser.add_argument(
+        "--targets",
+        type=str,
+        default="person",
+        help="Comma-separated alert target COCO classes (default: person)",
+    )
+    parser.add_argument(
+        "--infer-every",
+        type=int,
+        default=1,
+        help="Run AI inference every N frames to boost display FPS (default: 1)",
     )
     parser.add_argument(
         "--frames",
@@ -47,11 +81,26 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.frame_height)
     cap.set(cv2.CAP_PROP_FPS, 30)
 
+    detector: YOLOv8OnnxDetector | None = None
+    if args.model:
+        detector = YOLOv8OnnxDetector(
+            model_path=args.model,
+            conf_threshold=cfg.confidence_threshold,
+        )
+        print(
+            f"Loaded ONNX model: {args.model} "
+            f"(input={detector.input_w}x{detector.input_h}, conf>={cfg.confidence_threshold:.2f}, "
+            f"targets={cfg.target_classes})"
+        )
+
     alert = AlertController(pins=pins, use_hardware=args.hardware)
     display = ILI9341Display(pins=pins, rotate=args.rotate)
 
     frame_count = 0
     fps = 0.0
+    infer_ms = 0.0
+    last_detections: list[Detection] = []
+    infer_every = max(1, args.infer_every)
     t_prev = time.perf_counter()
 
     print(
@@ -67,6 +116,11 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
                 continue
 
             frame_count += 1
+            if detector is not None and (frame_count == 1 or frame_count % infer_every == 0):
+                t0 = time.perf_counter()
+                last_detections = detector.detect(frame)
+                infer_ms = (time.perf_counter() - t0) * 1000.0
+
             now = time.perf_counter()
             dt = now - t_prev
             t_prev = now
@@ -74,12 +128,24 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
                 inst_fps = 1.0 / dt
                 fps = inst_fps if frame_count == 1 else (0.85 * fps + 0.15 * inst_fps)
 
-            detections = []  # Phase 2: plug YOLOv8n ONNX detector here
-            status = alert.update(detections, cfg.target_classes)
-            display.render_frame(frame, detections, status, fps=fps)
+            status = alert.update(last_detections, cfg.target_classes)
+            display.render_frame(
+                frame,
+                last_detections,
+                status,
+                fps=fps,
+                infer_ms=infer_ms,
+                target_classes=cfg.target_classes,
+            )
 
             if frame_count % 30 == 0:
-                print(f"[Live] frames={frame_count} fps={fps:.1f} state={status.state.value}")
+                temp = read_cpu_temp_c()
+                temp_str = f" temp={temp:.1f}C" if temp is not None else ""
+                det_str = ", ".join(f"{d.label}:{d.confidence:.2f}" for d in last_detections) or "none"
+                print(
+                    f"[Live] frames={frame_count} fps={fps:.1f} infer={infer_ms:.0f}ms"
+                    f"{temp_str} state={status.state.value} det=[{det_str}]"
+                )
 
             if args.frames > 0 and frame_count >= args.frames:
                 break
@@ -95,7 +161,13 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
 def main() -> None:
     args = parse_args()
     pins = PinConfig()
-    cfg = AppConfig(camera_index=args.camera)
+    targets = tuple(t.strip() for t in args.targets.split(",") if t.strip())
+    cfg = AppConfig(
+        camera_index=args.camera,
+        confidence_threshold=args.conf,
+        target_classes=targets or ("person",),
+        model_path=args.model or AppConfig.model_path,
+    )
 
     if args.live:
         run_live(args, pins, cfg)
