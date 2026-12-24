@@ -1,6 +1,9 @@
-"""Unit tests for AlertController state transitions."""
+"""Unit tests for AlertController state transitions and GPIO button binding."""
 
+import sys
+import types
 import unittest
+from unittest.mock import MagicMock, patch
 
 from sentry.alert import AlertController, SentryState
 from sentry.config import PinConfig
@@ -35,6 +38,40 @@ class TestAlertStateMachine(unittest.TestCase):
         self.assertFalse(status.green_led)
         self.assertTrue(status.red_led)
         self.assertFalse(status.buzzer_on)
+
+    def test_hardware_button_binds_and_toggles_mute(self) -> None:
+        mock_gpiozero = types.ModuleType("gpiozero")
+        mock_led = MagicMock()
+        mock_output = MagicMock()
+        mock_button = MagicMock()
+        mock_gpiozero.LED = MagicMock(return_value=mock_led)
+        mock_gpiozero.OutputDevice = MagicMock(return_value=mock_output)
+        mock_gpiozero.Button = MagicMock(return_value=mock_button)
+
+        with patch.dict(sys.modules, {"gpiozero": mock_gpiozero}):
+            pins = PinConfig()
+            ctrl = AlertController(pins=pins, use_hardware=True)
+
+            mock_gpiozero.Button.assert_called_once_with(
+                pins.button_mode,
+                pull_up=True,
+                bounce_time=0.2,
+            )
+            self.assertIsNotNone(mock_button.when_pressed)
+
+            det = [Detection(label="person", confidence=0.90, bbox=(0, 0, 50, 50))]
+            status = ctrl.update(det, self.targets)
+            self.assertEqual(status.state, SentryState.ALERT)
+
+            # Simulate physical button press via gpiozero callback
+            mock_button.when_pressed()
+            self.assertTrue(ctrl.muted)
+            status = ctrl.update(det, self.targets)
+            self.assertEqual(status.state, SentryState.MUTED)
+            self.assertFalse(status.buzzer_on)
+
+            ctrl.cleanup()
+            mock_button.close.assert_called_once()
 
 
 if __name__ == "__main__":

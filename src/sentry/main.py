@@ -1,12 +1,14 @@
 """Main entry point for Pi 4B Edge AI Vision Sentry."""
 
+from __future__ import annotations
+
 import argparse
 from pathlib import Path
 import time
 
 from sentry.alert import AlertController
 from sentry.config import AppConfig, PinConfig
-from sentry.detector import Detection, MockDetector, YOLOv8OnnxDetector
+from sentry.detector import AsyncDetector, Detection, MockDetector, YOLOv8OnnxDetector
 from sentry.display import ConsoleDisplay, ILI9341Display
 
 
@@ -49,7 +51,12 @@ def parse_args() -> argparse.Namespace:
         "--infer-every",
         type=int,
         default=1,
-        help="Run AI inference every N frames to boost display FPS (default: 1)",
+        help="Run/submit AI inference every N frames (default: 1)",
+    )
+    parser.add_argument(
+        "--sync-infer",
+        action="store_true",
+        help="Run AI inference synchronously on the main loop instead of background thread",
     )
     parser.add_argument(
         "--frames",
@@ -82,16 +89,21 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
     cap.set(cv2.CAP_PROP_FPS, 30)
 
     detector: YOLOv8OnnxDetector | None = None
+    async_detector: AsyncDetector | None = None
     if args.model:
         detector = YOLOv8OnnxDetector(
             model_path=args.model,
             conf_threshold=cfg.confidence_threshold,
         )
+        mode_str = "sync" if args.sync_infer else "async-thread"
         print(
             f"Loaded ONNX model: {args.model} "
             f"(input={detector.input_w}x{detector.input_h}, conf>={cfg.confidence_threshold:.2f}, "
-            f"targets={cfg.target_classes})"
+            f"targets={cfg.target_classes}, infer={mode_str})"
         )
+        if not args.sync_infer:
+            async_detector = AsyncDetector(detector)
+            async_detector.start()
 
     alert = AlertController(pins=pins, use_hardware=args.hardware)
     display = ILI9341Display(pins=pins, rotate=args.rotate)
@@ -116,7 +128,11 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
                 continue
 
             frame_count += 1
-            if detector is not None and (frame_count == 1 or frame_count % infer_every == 0):
+            if async_detector is not None:
+                if frame_count == 1 or frame_count % infer_every == 0:
+                    async_detector.submit(frame)
+                last_detections, infer_ms, _ = async_detector.get_latest()
+            elif detector is not None and (frame_count == 1 or frame_count % infer_every == 0):
                 t0 = time.perf_counter()
                 last_detections = detector.detect(frame)
                 infer_ms = (time.perf_counter() - t0) * 1000.0
@@ -152,6 +168,8 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
     except KeyboardInterrupt:
         print("\nStopping live stream...")
     finally:
+        if async_detector is not None:
+            async_detector.stop()
         cap.release()
         display.cleanup()
         alert.cleanup()

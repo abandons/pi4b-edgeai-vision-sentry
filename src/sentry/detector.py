@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import threading
+import time
 from typing import Protocol
 
 
@@ -222,3 +224,84 @@ class YOLOv8OnnxDetector:
             conf_threshold=self.conf_threshold,
             iou_threshold=self.iou_threshold,
         )
+
+
+class AsyncDetector:
+    """Runs object detection on a background thread with single-slot frame dropping.
+
+    Keeps the main display loop smooth by never blocking on inference and always
+    processing the most recently submitted frame rather than queuing stale ones.
+    """
+
+    def __init__(self, detector: Detector) -> None:
+        self._detector = detector
+        self._lock = threading.Lock()
+        self._frame_event = threading.Event()
+        self._stop_event = threading.Event()
+        self._pending_frame: object | None = None
+        self._has_pending = False
+        self._latest_detections: list[Detection] = []
+        self._latest_infer_ms: float = 0.0
+        self._infer_count: int = 0
+        self._thread: threading.Thread | None = None
+
+    @property
+    def is_running(self) -> bool:
+        """Return True while the background inference worker is alive."""
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> None:
+        """Start the background inference worker thread."""
+        if self.is_running:
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._worker_loop,
+            name="sentry-async-detector",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def submit(self, frame: object) -> None:
+        """Submit the latest frame for inference, overwriting any unconsumed frame."""
+        frame_copy = frame.copy() if hasattr(frame, "copy") else frame
+        with self._lock:
+            self._pending_frame = frame_copy
+            self._has_pending = True
+        self._frame_event.set()
+
+    def get_latest(self) -> tuple[list[Detection], float, int]:
+        """Return (detections, infer_ms, infer_count) without blocking."""
+        with self._lock:
+            return list(self._latest_detections), self._latest_infer_ms, self._infer_count
+
+    def stop(self, timeout: float = 2.0) -> None:
+        """Signal the worker thread to exit and wait for completion."""
+        self._stop_event.set()
+        self._frame_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+            self._thread = None
+
+    def _worker_loop(self) -> None:
+        while not self._stop_event.is_set():
+            self._frame_event.wait()
+            if self._stop_event.is_set():
+                break
+
+            with self._lock:
+                self._frame_event.clear()
+                if not self._has_pending:
+                    continue
+                frame = self._pending_frame
+                self._pending_frame = None
+                self._has_pending = False
+
+            t0 = time.perf_counter()
+            detections = self._detector.detect(frame)
+            infer_ms = (time.perf_counter() - t0) * 1000.0
+
+            with self._lock:
+                self._latest_detections = detections
+                self._latest_infer_ms = infer_ms
+                self._infer_count += 1

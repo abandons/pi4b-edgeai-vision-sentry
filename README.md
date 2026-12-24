@@ -1,44 +1,94 @@
 # Pi 4B Edge AI Vision Sentry
 
-A compact Raspberry Pi 4B Edge AI computer-vision sentry featuring real-time object detection, a 2.8-inch SPI ILI9341 TFT LCD live feed, dual-color LED status indicators, and an active buzzer alarm.
+A compact Raspberry Pi 4B Edge AI computer-vision sentry featuring real-time object detection, a 2.8-inch SPI ILI9341 TFT LCD live feed, dual-color LED status indicators, an active buzzer alarm, and a tactile mute button.
 
 ## Target Competitions
 - **Hackster.io — Junk Drawer Competition** (*Light It Up*, closes 2027-01-10)
+- **PCBWay 9th Project Design Contest** (`Edge AI & IoT`, closes 2027-01-24)
 - **PCBWay & Tindie — AI Hardware Creative Challenge 2026** (closes 2027-01-31)
 - **Instructables — Anything Goes Contest** (closes 2027-02-01)
 
-## Hardware Summary
-- **Compute**: Raspberry Pi 4 Model B
-- **Camera**: 1080P USB UVC Webcam (M-JPEG, `/dev/video0`)
-- **Display**: 2.8-inch SPI TFT LCD (`ILI9341`, `320x240`, GPIO18 backlight control)
-- **Indicators & Input**: Green/Red 5mm LEDs (with resistors), Active Buzzer (low-level trigger), Tactile Push Button
-- **Optional Sensors**: `BME280` (I2C), `MPU-6050` (I2C), `INMP441` (I2S)
+## Hardware & Pinout Summary
+
+| Component | Interface / BCM Pin | Notes |
+| :--- | :--- | :--- |
+| **Compute** | Raspberry Pi 4 Model B | Raspberry Pi OS Lite (64-bit) |
+| **USB Camera** | `/dev/video0` (UVC M-JPEG) | 1080P USB Webcam (`320x240` capture for TFT) |
+| **2.8" TFT LCD (`ILI9341`)** | `SPI0 CE0` (`DC=GPIO24`, `RST=GPIO25`, `CS=GPIO8`, `BL=GPIO18`) | `320x240`, 32 MHz SPI, backlight off by default |
+| **Green LED (SAFE)** | `GPIO 17` (Pin 11) | Connect via 220–330 Ω resistor |
+| **Red LED (ALERT / MUTED)** | `GPIO 27` (Pin 13) | Connect via 220–330 Ω resistor |
+| **Active Buzzer** | `GPIO 23` (Pin 16) | Low-level trigger (`LOW` = sound on) |
+| **Mute Button** | `GPIO 5` (Pin 29) | Internal pull-up (`LOW` on press, `bounce_time=0.2s`), toggles buzzer mute |
+| **Optional Sensors** | `BME280` / `MPU-6050` (`I2C1`), `INMP441` (`I2S`) | Shared expansion sensors |
 
 ## Project Structure
 ```text
 pi4b-edgeai-vision-sentry/
 ├── README.md
 ├── requirements.txt
+├── requirements-pi.txt
+├── requirements-test.txt
 ├── .gitignore
 ├── src/
 │   └── sentry/
 │       ├── __init__.py
 │       ├── config.py       # GPIO pinout & inference thresholds
-│       ├── detector.py     # ONNX Runtime / Mock Edge AI detector
-│       ├── alert.py        # State machine & LED/Buzzer controller
-│       ├── display.py      # ILI9341 SPI TFT & Mock preview driver
-│       └── main.py         # Main runtime loop
+│       ├── detector.py     # ONNX Runtime, AsyncDetector thread, & MockDetector
+│       ├── alert.py        # Thread-safe state machine, LED/Buzzer & GPIO5 button
+│       ├── display.py      # ILI9341 SPI TFT & Console display driver
+│       └── main.py         # Main runtime loop (--mock / --live / --hardware)
 └── tests/
+    ├── test_async_detector.py
+    ├── test_detector.py
     └── test_state_machine.py
 ```
 
-## Quick Start (Phase 0 Mock Mode)
-Run unit tests without hardware attached:
+## Development & Verification Workflow
+
+### 0. Environment Setup
+- **Minimal unit-test environment (Mac / Linux)**:
+  ```bash
+  python3 -m venv .venv
+  .venv/bin/pip install -r requirements-test.txt
+  ```
+- **Full inference / Linux workstation**:
+  ```bash
+  python3 -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+  ```
+- **Raspberry Pi 4B (OS Lite 64-bit, includes GPIO & SPI TFT drivers)**:
+  ```bash
+  sudo apt update && sudo apt install -y python3-venv python3-pip swig liblgpio-dev v4l-utils i2c-tools
+  python3 -m venv ~/hwtest
+  ~/hwtest/bin/pip install -r requirements-pi.txt
+  ```
+
+### 1. Run Unit Tests (Mac / Linux / Pi — No Hardware Required)
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
+- `test_state_machine.py`: Verifies `SAFE` / `ALERT` / `MUTED` transitions, `GPIO 5` button binding, and cleanup.
+- `test_async_detector.py`: Verifies non-blocking background inference and single-slot stale frame dropping.
+- `test_detector.py`: Verifies YOLOv8 ONNX output decoding & letterbox unscaling (runs when `numpy` is installed).
 
-Run main pipeline in mock simulation mode:
+### 2. Mock Simulation Mode (No Camera / TFT Required)
 ```bash
 PYTHONPATH=src python3 -m sentry.main --mock --frames 5
+```
+
+### 3. Live Camera Preview Only (Pi 4B + USB Webcam + ILI9341 TFT)
+```bash
+PYTHONPATH=src python3 -m sentry.main --live --rotate 0
+```
+
+### 4. Live Edge AI Sentry + Hardware GPIO (Default Async Inference Thread)
+Runs YOLOv8n ONNX inference on a background thread (`AsyncDetector`) so the TFT display loop stays smooth while detection runs concurrently. Press the `GPIO 5` button at any time to toggle `MUTED` mode (silences buzzer while keeping red LED and TFT `MUTED` banner active):
+```bash
+PYTHONPATH=src python3 -m sentry.main --live --hardware --model models/yolov8n.onnx --conf 0.45 --targets person
+```
+
+### 5. Synchronous Baseline Benchmark (Optional Comparison)
+Use `--sync-infer` to run inference synchronously on the main loop for before/after FPS comparison:
+```bash
+PYTHONPATH=src python3 -m sentry.main --live --sync-infer --model models/yolov8n.onnx --infer-every 2 --frames 60
 ```

@@ -1,0 +1,2 @@
+# Minimal dependency for running all unit tests without camera/ONNX runtime
+numpy>=1.24.0

@@ -1,0 +1,7 @@
+-r requirements.txt
+
+# Raspberry Pi 4B hardware drivers (install on Pi OS Lite 64-bit)
+luma.lcd>=2.11.0
+rpi-lgpio>=0.6
+spidev>=3.6
+gpiozero>=2.0
