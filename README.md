@@ -2,6 +2,9 @@
 
 A compact Raspberry Pi 4B Edge AI computer-vision sentry featuring real-time object detection, a 2.8-inch SPI ILI9341 TFT LCD live feed, dual-color LED status indicators, an active buzzer alarm, and a tactile mute button.
 
+- **Demo Video**: [YouTube (2-min narrated demo)](https://youtu.be/mXpo6vGHkv4)
+- **Wiring Schematic**: [wiring-diagram-cirkit.pdf](docs/wiring-diagram-cirkit.pdf) | [wiring-diagram-cirkit.png](docs/images/wiring-diagram-cirkit.png)
+
 ## Target Competitions
 - **Hackster.io — Junk Drawer Competition** (*Light It Up*, closes 2027-01-10)
 - **PCBWay 9th Project Design Contest** (`Edge AI & IoT`, closes 2027-01-24)
@@ -82,9 +85,9 @@ PYTHONPATH=src python3 -m sentry.main --live --rotate 0
 ```
 
 ### 4. Live Edge AI Sentry + Hardware GPIO (Default Async Inference Thread)
-Runs YOLOv8n ONNX inference on a background thread (`AsyncDetector`) so the TFT display loop stays smooth while detection runs concurrently. Press the `GPIO 5` button at any time to toggle `MUTED` mode (silences buzzer while keeping red LED and TFT `MUTED` banner active):
+Runs YOLOv8n ONNX inference on a background thread (`AsyncDetector`) so the TFT display loop stays smooth while detection runs concurrently. Press the `GPIO 5` button at any time to toggle `MUTED` mode (silences buzzer while keeping red LED and TFT `MUTED` banner active; automatically resets to unmuted when returning to `SAFE`):
 ```bash
-PYTHONPATH=src python3 -m sentry.main --live --hardware --model models/yolov8n.onnx --conf 0.45 --targets person
+PYTHONPATH=src python3 -m sentry.main --live --hardware --model models/yolov8n_320.onnx --conf 0.35 --targets person --alert-hold 1.5
 ```
 
 ### 5. Synchronous Baseline Benchmark (Optional Comparison)
