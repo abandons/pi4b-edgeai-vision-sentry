@@ -4,6 +4,7 @@ A compact Raspberry Pi 4B Edge AI computer-vision sentry featuring real-time obj
 
 - **Demo Video**: [YouTube (2-min narrated demo)](https://youtu.be/mXpo6vGHkv4)
 - **Wiring Schematic**: [wiring-diagram-cirkit.pdf](docs/wiring-diagram-cirkit.pdf) | [wiring-diagram-cirkit.png](docs/images/wiring-diagram-cirkit.png)
+- **Custom Pi HAT PCB (KiCad 10 + Gerbers)**: [hardware/sentry-hat/](hardware/sentry-hat/) | [sentry-hat-gerbers.zip](hardware/sentry-hat/sentry-hat-gerbers.zip) | [3D Render](docs/images/sentry-hat-3d.png)
 
 ## Target Competitions
 - **Hackster.io — Junk Drawer Competition** (*Light It Up*, closes 2027-01-10)
@@ -95,3 +96,31 @@ Use `--sync-infer` to run inference synchronously on the main loop for before/af
 ```bash
 PYTHONPATH=src python3 -m sentry.main --live --sync-infer --model models/yolov8n.onnx --infer-every 2 --frames 60
 ```
+
+## Edge AI Benchmark: `640×640` vs `320×320` on Raspberry Pi 4B
+
+Measured on `Raspberry Pi 4 Model B` (Raspberry Pi OS Lite 64-bit, `CPUExecutionProvider`, `num_threads=4`, `5` warmup + `30` timed runs, `throttled=0x0`, Peak RSS `156.8 MB`):
+
+```bash
+PYTHONPATH=src ~/hwtest/bin/python scripts/benchmark_onnx.py --warmup 5 --runs 30
+```
+
+| Model | Input Size | Load (ms) | Mean (ms) | P95 (ms) | Min / Max (ms) | Throughput (FPS) | SoC Temp |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `yolov8n.onnx` | 640×640 | 1034.4 | 486.6 | 499.1 | 478.0 / 509.3 | 2.06 | 25.3°C → 38.9°C |
+| `yolov8n_320.onnx` | 320×320 | 351.2 | **118.7** | 120.1 | 117.9 / 120.2 | **8.43** | 38.9°C → 39.9°C |
+
+Switching to `320×320` delivers a **4.10× inference speedup** (and 2.95× faster model load), making real-time Edge AI detection practical on Pi 4B CPU alongside `AsyncDetector` background threading.
+
+## Custom KiCad Pi HAT (`hardware/sentry-hat/`)
+
+![Pi 4B Vision Sentry HAT 3D Render](docs/images/sentry-hat-3d.png)
+
+A 2-layer 65×56 mm Raspberry Pi HAT (`KiCad 10`, **0 DRC errors**, **0 unconnected pads**) consolidating the breadboard prototype onto a solderable board:
+- **`J1`**: 40-pin Raspberry Pi GPIO socket + 4× M2.5 mounting holes (`MH1–MH4`)
+- **`J2`**: 14-pin `ILI9341` SPI TFT socket (`SKU SPI2802`, `SPI0 CE0` + `BL=GPIO18` + touch pins)
+- **`D1/R1`, `D2/R2`**: Green (`GPIO17`) & Red (`GPIO27`) status LEDs with `330 Ω` resistors
+- **`J3`**: 3-pin active buzzer header (`3.3V`, `GND`, `GPIO6`)
+- **`SW1`**: 6 mm tactile mute/mode button (`GPIO5` ↔ `GND`)
+- **`J4`**: 4-pin `I2C1` expansion header (`3.3V`, `GND`, `SCL`, `SDA`)
+- **Manufacturing files**: [sentry-hat-gerbers.zip](hardware/sentry-hat/sentry-hat-gerbers.zip) (Gerbers + Excellon drill)
