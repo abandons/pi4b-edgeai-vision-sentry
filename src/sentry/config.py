@@ -11,8 +11,8 @@ class PinConfig:
     led_green: int = 17
     led_red: int = 27
 
-    # Active buzzer module (low-level trigger: LOW = sound on)
-    buzzer: int = 23
+    # Active buzzer module (low-level trigger: LOW = sound on; GPIO 6 defaults to pull-up at boot)
+    buzzer: int = 6
     buzzer_active_low: bool = True
 
     # Tactile push button (internal pull-up enabled, pressed = LOW)
@@ -38,4 +38,5 @@ class AppConfig:
     frame_height: int = 240
     confidence_threshold: float = 0.45
     target_classes: tuple[str, ...] = ("person",)
-    model_path: str = "models/yolov8n.onnx"
+    model_path: str = "models/yolov8n_320.onnx"
+    alert_hold_seconds: float = 1.5

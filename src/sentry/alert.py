@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from enum import Enum
 import threading
+import time
+from typing import Callable
 
 from sentry.config import PinConfig
 from sentry.detector import Detection
@@ -30,9 +32,18 @@ class AlertStatus:
 class AlertController:
     """Controls Green/Red LEDs, active buzzer, and mute button with mock fallback."""
 
-    def __init__(self, pins: PinConfig, use_hardware: bool = False) -> None:
+    def __init__(
+        self,
+        pins: PinConfig,
+        use_hardware: bool = False,
+        alert_hold_seconds: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.pins = pins
         self.muted = False
+        self.alert_hold_seconds = max(0.0, alert_hold_seconds)
+        self._clock = clock
+        self._last_trigger_ts: float | None = None
         self._hw_ready = False
         self._lock = threading.Lock()
         self._green = None
@@ -78,17 +89,35 @@ class AlertController:
 
     def update(self, detections: list[Detection], target_classes: tuple[str, ...]) -> AlertStatus:
         """Update LED and buzzer outputs based on detections."""
-        triggered = any(d.label in target_classes for d in detections)
+        now = self._clock()
+        detected_target = any(d.label in target_classes for d in detections)
 
         with self._lock:
-            muted = self.muted
+            if detected_target:
+                self._last_trigger_ts = now
+                triggered = True
+            elif (
+                self.alert_hold_seconds > 0
+                and self._last_trigger_ts is not None
+                and (now - self._last_trigger_ts) < self.alert_hold_seconds
+            ):
+                triggered = True
+            else:
+                triggered = False
+                self._last_trigger_ts = None
+
             if not triggered:
+                # Auto-reset mute once the scene clears so the next intrusion alarms again
+                self.muted = False
+                muted = False
                 state = SentryState.SAFE
                 green_on, red_on, buzzer_on = True, False, False
-            elif muted:
+            elif self.muted:
+                muted = True
                 state = SentryState.MUTED
                 green_on, red_on, buzzer_on = False, True, False
             else:
+                muted = False
                 state = SentryState.ALERT
                 green_on, red_on, buzzer_on = False, True, True
 

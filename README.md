@@ -17,7 +17,7 @@ A compact Raspberry Pi 4B Edge AI computer-vision sentry featuring real-time obj
 | **2.8" TFT LCD (`ILI9341`)** | `SPI0 CE0` (`DC=GPIO24`, `RST=GPIO25`, `CS=GPIO8`, `BL=GPIO18`) | `320x240`, 32 MHz SPI, backlight off by default |
 | **Green LED (SAFE)** | `GPIO 17` (Pin 11) | Connect via 220–330 Ω resistor |
 | **Red LED (ALERT / MUTED)** | `GPIO 27` (Pin 13) | Connect via 220–330 Ω resistor |
-| **Active Buzzer** | `GPIO 23` (Pin 16) | Low-level trigger (`LOW` = sound on) |
+| **Active Buzzer** | `GPIO 6` (Pin 31) | Low-level trigger (`LOW` = sound on, hardware pull-up at boot) |
 | **Mute Button** | `GPIO 5` (Pin 29) | Internal pull-up (`LOW` on press, `bounce_time=0.2s`), toggles buzzer mute |
 | **Optional Sensors** | `BME280` / `MPU-6050` (`I2C1`), `INMP441` (`I2S`) | Shared expansion sensors |
 

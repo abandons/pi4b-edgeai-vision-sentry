@@ -42,6 +42,12 @@ def parse_args() -> argparse.Namespace:
         help="Detection confidence threshold (default: 0.45)",
     )
     parser.add_argument(
+        "--alert-hold",
+        type=float,
+        default=1.5,
+        help="Seconds to hold ALERT/MUTED after target leaves frame (default: 1.5)",
+    )
+    parser.add_argument(
         "--targets",
         type=str,
         default="person",
@@ -105,7 +111,11 @@ def run_live(args: argparse.Namespace, pins: PinConfig, cfg: AppConfig) -> None:
             async_detector = AsyncDetector(detector)
             async_detector.start()
 
-    alert = AlertController(pins=pins, use_hardware=args.hardware)
+    alert = AlertController(
+        pins=pins,
+        use_hardware=args.hardware,
+        alert_hold_seconds=cfg.alert_hold_seconds,
+    )
     display = ILI9341Display(pins=pins, rotate=args.rotate)
 
     frame_count = 0
@@ -185,6 +195,7 @@ def main() -> None:
         confidence_threshold=args.conf,
         target_classes=targets or ("person",),
         model_path=args.model or AppConfig.model_path,
+        alert_hold_seconds=max(0.0, args.alert_hold),
     )
 
     if args.live:
@@ -193,7 +204,11 @@ def main() -> None:
 
     max_frames = args.frames if args.frames > 0 else 5
     detector = MockDetector()
-    alert = AlertController(pins=pins, use_hardware=args.hardware)
+    alert = AlertController(
+        pins=pins,
+        use_hardware=args.hardware,
+        alert_hold_seconds=cfg.alert_hold_seconds,
+    )
     display = ConsoleDisplay(pins=pins)
 
     try:
